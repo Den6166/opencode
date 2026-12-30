@@ -1,0 +1,65 @@
+name: Build OpenCode for Android (arm64)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          
+      - name: Install dependencies
+        run: |
+          cd packages/tui
+          npm ci
+          
+      - name: Patch ProviderSettings for Responses API
+        run: |
+          FILE="packages/tui/src/components/ProviderSettings.tsx"
+          if [ -f "$FILE" ]; then
+            sed -i '/openai-compatible/a\            <FormField label="API Type" name="type">\n              <Select>\n                <Option value="chat">Chat Completions</Option>\n                <Option value="responses">Responses API</Option>\n              </Select>\n            </FormField>' "$FILE"
+          fi
+          
+      - name: Build TUI
+        run: |
+          cd packages/tui
+          npm run build
+          
+      - name: Build Go binary (android/arm64)
+        env:
+          GOOS: android
+          GOARCH: arm64
+          CGO_ENABLED: 1
+          CC: aarch64-linux-android21-clang
+        run: |
+          apt-get update && apt-get install -y clang lld llvm
+          go build -trimpath -ldflags="-s -w" -o opencode ./cmd/opencode
+          
+      - name: Package as tar.xz
+        run: |
+          tar -cJf opencode-android-arm64.tar.xz opencode
+          
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-android-arm64
+          path: opencode-android-arm64.tar.xz
+          retention-days: 30
